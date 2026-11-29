@@ -65,6 +65,10 @@ Throw `ApiError(message, status)` from `server/errors.ts` rather than returning 
 
 Large read-only sheets come through Google's GViz CSV export; writes and the rules/cases sheets use the Sheets API.
 
+**Numbers arrive as the sheet displays them.** A cell holding 1,071 exports as the string `"1,071"`, and `parseFloat("1,071")` is **1** — not a parse failure, a plausible-looking wrong number. Every ranking and total therefore goes through `parseCases` / `parseNumber` in `lib/format.ts`, which strip the separators first. This is not theoretical: the week's top scorer fell out of the TOP 10 the moment their total crossed a thousand, while a 999 still sorted correctly, so it read as "the list is wrong only sometimes". Never reach for `parseFloat`/`parseInt` on a value that came out of `getCell`.
+
+The same rule catches header rows: the weekly tabs say `ชื่อDC` where they used to say `ชื่อ-นามสกุล`, and `WEEK_HEADER_NAMES` in `csv.ts` is what keeps either from arriving as an officer with no numbers.
+
 ### Serverless constraints
 
 - `server/services/cache.ts`, `paymentStore.ts`, and `server/rateLimit.ts` are **instance-local**. Multiple Vercel instances do not share them — rate limits and idempotency keys throttle/dedupe per-instance, not globally.

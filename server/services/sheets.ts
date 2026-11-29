@@ -4,6 +4,7 @@ import { config } from '@/server/config';
 import { cached, invalidate } from './cache';
 import { getSheets } from './sheetsApi';
 import { parseCSV, mapOfficers, mapWeekData, mapWeekNames } from './csv';
+import { parseCases } from '@/lib/format';
 import type {
   CaseItem,
   ConductItem,
@@ -91,12 +92,12 @@ export async function getLatestWeekTop10(fresh = false): Promise<WeekTop10> {
     const weekData = await getWeekData(latestWeek, fresh);
 
     const top10 = Object.values(weekData)
-      .sort((a, b) => (parseFloat(b.totalCases) || 0) - (parseFloat(a.totalCases) || 0))
+      .sort((a, b) => parseCases(b.totalCases) - parseCases(a.totalCases))
       .slice(0, 10)
       .map((o) => ({
         name: o.name,
         rank: o.rank,
-        totalCases: parseFloat(o.totalCases) || 0,
+        totalCases: parseCases(o.totalCases),
       }));
 
     return { weekName: latestWeek, top10 };

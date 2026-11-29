@@ -12,7 +12,7 @@
    it on each call means a week's write (which drops `week_<name>`) is reflected
    immediately rather than after another TTL. */
 
-import { findOfficerWeekData, isOfficerMatch } from '@/lib/format';
+import { findOfficerWeekData, isOfficerMatch, parseCases } from '@/lib/format';
 import { toWeekStatus, type WeekState } from '@/lib/weekStatus';
 import type { Officer, WeekOfficerData } from '@/lib/types';
 import { getOfficers, getWeekData, getWeekNames } from './sheets';
@@ -37,8 +37,11 @@ export interface OfficerSummary {
   weeks: OfficerWeek[];
 }
 
+/* Totals are summed from cells that may say "1,071" — see parseCases. A plain
+   parseInt here read the top scorer's week as 1 case and quietly under-counted
+   the whole season on that officer's profile. */
 function count(value: string): number {
-  return parseInt(value, 10) || 0;
+  return parseCases(value);
 }
 
 export async function getOfficerSummary(name: string, fresh = false): Promise<OfficerSummary> {

@@ -85,9 +85,9 @@ export function WeeklyTop10({ weeks }: { weeks: string[] }) {
       .then((data) => {
         if (!active) return;
         const top = Object.values(data)
-          .sort((a, b) => (parseFloat(b.totalCases) || 0) - (parseFloat(a.totalCases) || 0))
+          .sort((a, b) => parseCases(b.totalCases) - parseCases(a.totalCases))
           .slice(0, 10)
-          .map((o) => ({ name: o.name, rank: o.rank, cases: parseFloat(o.totalCases) || 0 }));
+          .map((o) => ({ name: o.name, rank: o.rank, cases: parseCases(o.totalCases) }));
         setEntries(top);
         setStatus('idle');
       })

@@ -78,13 +78,21 @@ export function mapOfficers(rows: string[][]): Officer[] {
   return officers;
 }
 
+/** Rows that are the sheet's own header, spelled however it is spelled today.
+ *
+ * The weekly tabs now say "ชื่อDC" where they used to say "ชื่อ-นามสกุล", and
+ * neither is an officer. Left in, the header becomes an extra person with no
+ * numbers — it reached the TOP 10's data (harmlessly at the bottom) and, in
+ * 31Oct-1Sep, put the column title "T2" in that row's take2. */
+const WEEK_HEADER_NAMES = new Set(['ชื่อ-นามสกุล', 'ชื่อdc', 'ชื่อ']);
+
 /** Weekly sheet: A=name, C=take2, D=weeklyCases, F=interrogations, H=rank, J=totalCases, U=salary, X=paid, AC–AI=duty, AJ=total */
 export function mapWeekData(rows: string[][]): WeekData {
   const data: WeekData = {};
 
   for (const row of rows) {
     const name = getCell(row, 0);
-    if (!name || name === 'ชื่อ-นามสกุล') continue;
+    if (!name || WEEK_HEADER_NAMES.has(name.toLowerCase().replace(/\s+/g, ''))) continue;
 
     const salaryRaw = getCell(row, 20).replace(/[^0-9.]/g, '');
 

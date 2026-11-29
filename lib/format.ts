@@ -2,14 +2,35 @@
 
 import type { WeekData, WeekOfficerData } from './types';
 
-/** Case counts arrive as "12", "1.5M", "0M" … */
-export function parseCases(value: string | number | null | undefined): number {
-  if (!value) return 0;
-  if (typeof value === 'number') return value;
+/** A number from a cell that carries the sheet's own formatting.
+ *
+ * The CSV export hands over what the cell displays, so a total of 1,071
+ * arrives as "1,071" — and `parseFloat("1,071")` is **1**, not 1071. Every
+ * ranking and total here used to go through exactly that, which is how the
+ * week's top scorer dropped out of the TOP 10 the moment their cases crossed a
+ * thousand (a 999 still ranked first, so the bug looked like "the list is
+ * wrong only sometimes").
+ *
+ * Separators go first — comma, and any space the locale puts between groups —
+ * then the "M" suffix the roster sheet uses is handled as before. */
+export function parseNumber(value: string | number | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
 
-  const str = String(value).trim();
-  if (str.toUpperCase().endsWith('M')) return parseFloat(str) * 1_000_000;
-  return parseInt(str, 10) || 0;
+  const raw = String(value).trim();
+  if (!raw) return 0;
+
+  const millions = /m$/i.test(raw);
+  const digits = raw.replace(/[\s,]/g, '').replace(/M$/i, '');
+  const parsed = parseFloat(digits);
+  if (!Number.isFinite(parsed)) return 0;
+
+  return millions ? parsed * 1_000_000 : parsed;
+}
+
+/** Case counts arrive as "12", "1.5M", "0M", "1,071" … */
+export function parseCases(value: string | number | null | undefined): number {
+  return parseNumber(value);
 }
 
 export function formatCurrency(amount: number | string | null | undefined): string {
