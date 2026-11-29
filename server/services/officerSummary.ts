@@ -41,8 +41,8 @@ function count(value: string): number {
   return parseInt(value, 10) || 0;
 }
 
-export async function getOfficerSummary(name: string): Promise<OfficerSummary> {
-  const [officers, weekNames] = await Promise.all([getOfficers(), getWeekNames()]);
+export async function getOfficerSummary(name: string, fresh = false): Promise<OfficerSummary> {
+  const [officers, weekNames] = await Promise.all([getOfficers(fresh), getWeekNames(fresh)]);
 
   const officer =
     officers.find((o) => isOfficerMatch(o.fullName, name) || isOfficerMatch(o.name, name)) ?? null;
@@ -54,7 +54,7 @@ export async function getOfficerSummary(name: string): Promise<OfficerSummary> {
   /* One unreadable week must not take the page down with it: the officer's
      other weeks are still worth showing, and the state says which one failed
      rather than pretending the week is empty. */
-  const settled = await Promise.allSettled(weekNames.map((week) => getWeekData(week)));
+  const settled = await Promise.allSettled(weekNames.map((week) => getWeekData(week, fresh)));
 
   const totals = { cases: 0, take2: 0, interrogations: 0 };
   const weeks: OfficerWeek[] = [];

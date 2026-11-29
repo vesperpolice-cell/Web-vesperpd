@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia';
 import { addRule, deleteRule, getCases, getRulesData, updateRule } from '@/server/services/sheets';
 import { ApiError } from '@/server/errors';
 import { ROSTER_MANAGE, requirePermission } from '@/server/services/permissions';
+import { freshRequested } from '@/server/httpCache';
 import type { RulesType } from '@/lib/types';
 import { logEvent } from '@/server/services/opsLog';
 
@@ -39,14 +40,21 @@ function toRow(body: Record<string, unknown>, id: string): Record<string, string
 export const rulesRoutes = new Elysia({ name: 'rules' })
   .get(
     '/rules-data/:type',
-    ({ params }) => {
-      if (params.type === 'cases') return getCases();
+    ({ params, query, request }) => {
+      /* No CDN headers here on purpose: these rows are the ones the admin
+         console edits, and a shared copy of them would be a copy an edit could
+         not reach. `fresh` still skips the memory and Data Cache layers. */
+      const fresh = freshRequested(query.fresh, request);
+      if (params.type === 'cases') return getCases(fresh);
       if (!WRITE_TYPES.includes(params.type as RulesType)) {
         throw new ApiError('Invalid type. Must be: conduct, rules, fines, or cases', 400);
       }
-      return getRulesData(params.type as RulesType);
+      return getRulesData(params.type as RulesType, fresh);
     },
-    { params: t.Object({ type: t.String() }) }
+    {
+      params: t.Object({ type: t.String() }),
+      query: t.Object({ fresh: t.Optional(t.String()) }),
+    }
   )
 
   .post(

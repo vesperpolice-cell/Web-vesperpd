@@ -24,14 +24,23 @@ function normalizeOfficerName(name: string): string {
 
 /** Google's GViz CSV export — used for the large read-only sheets.
  *
- * No cache-busting `_t=` any more: every read goes through services/cache.ts,
+ * No cache-busting `_t=` by default: every read goes through services/cache.ts,
  * which decides how stale an answer may be and can be dropped by tag when the
  * sheet changes. A timestamp in the URL would make each read a different
- * resource, which is exactly what stops Google's own edge from helping. */
-async function fetchGvizCSV(sheetId: string, sheetName: string): Promise<string> {
+ * resource, which is exactly what stops Google's own edge from helping.
+ *
+ * `fresh` is the one exception — an explicit refresh from the page. It appends
+ * the timestamp so Google cannot answer from the copy it is holding either,
+ * which is the only layer this app cannot purge on its own. */
+async function fetchGvizCSV(
+  sheetId: string,
+  sheetName: string,
+  fresh = false
+): Promise<string> {
   const url =
     `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq` +
-    `?tqx=out:csv&tq&sheet=${encodeURIComponent(sheetName)}`;
+    `?tqx=out:csv&tq&sheet=${encodeURIComponent(sheetName)}` +
+    (fresh ? `&_t=${Date.now()}` : '');
 
   const res = await fetch(url, {
     cache: 'no-store',
@@ -51,35 +60,35 @@ function sheetNameFor(type: RulesType): string {
   return config.FINES_SHEET_NAME;
 }
 
-export async function getOfficers(): Promise<Officer[]> {
+export async function getOfficers(fresh = false): Promise<Officer[]> {
   return cached('officers', async () => {
-    const csv = await fetchGvizCSV(config.SHEET_ID, config.SHEET_NAME);
+    const csv = await fetchGvizCSV(config.SHEET_ID, config.SHEET_NAME, fresh);
     return mapOfficers(parseCSV(csv));
-  });
+  }, { fresh });
 }
 
-export async function getWeekNames(): Promise<string[]> {
+export async function getWeekNames(fresh = false): Promise<string[]> {
   return cached('weekNames', async () => {
-    const csv = await fetchGvizCSV(config.CASES_SHEET_ID, config.CASES_SHEET_NAME);
+    const csv = await fetchGvizCSV(config.CASES_SHEET_ID, config.CASES_SHEET_NAME, fresh);
     return mapWeekNames(parseCSV(csv));
-  });
+  }, { fresh });
 }
 
-export async function getWeekData(weekName: string): Promise<WeekData> {
+export async function getWeekData(weekName: string, fresh = false): Promise<WeekData> {
   return cached(`week_${weekName}`, async () => {
-    const csv = await fetchGvizCSV(config.CASES_SHEET_ID, weekName);
+    const csv = await fetchGvizCSV(config.CASES_SHEET_ID, weekName, fresh);
     return mapWeekData(parseCSV(csv));
-  });
+  }, { fresh });
 }
 
-export async function getLatestWeekTop10(): Promise<WeekTop10> {
+export async function getLatestWeekTop10(fresh = false): Promise<WeekTop10> {
   return cached('week_top10', async () => {
-    const weeks = await getWeekNames();
+    const weeks = await getWeekNames(fresh);
     const realWeeks = weeks.filter((w) => w.toLowerCase() !== 'test');
     if (realWeeks.length === 0) return { weekName: '', top10: [] };
 
     const latestWeek = realWeeks[realWeeks.length - 1];
-    const weekData = await getWeekData(latestWeek);
+    const weekData = await getWeekData(latestWeek, fresh);
 
     const top10 = Object.values(weekData)
       .sort((a, b) => (parseFloat(b.totalCases) || 0) - (parseFloat(a.totalCases) || 0))
@@ -91,20 +100,22 @@ export async function getLatestWeekTop10(): Promise<WeekTop10> {
       }));
 
     return { weekName: latestWeek, top10 };
-  });
+  }, { fresh });
 }
 
 /* ==================== Rules / Conduct / Fines ==================== */
 
 /** Sheet layout: data starts at row 3; C=id, D=title|category, E=text, F=amount, G=time */
-export async function getRulesData(type: 'conduct'): Promise<ConductItem[]>;
-export async function getRulesData(type: 'rules'): Promise<RuleItem[]>;
-export async function getRulesData(type: 'fines'): Promise<FineItem[]>;
+export async function getRulesData(type: 'conduct', fresh?: boolean): Promise<ConductItem[]>;
+export async function getRulesData(type: 'rules', fresh?: boolean): Promise<RuleItem[]>;
+export async function getRulesData(type: 'fines', fresh?: boolean): Promise<FineItem[]>;
 export async function getRulesData(
-  type: RulesType
+  type: RulesType,
+  fresh?: boolean
 ): Promise<ConductItem[] | RuleItem[] | FineItem[]>;
 export async function getRulesData(
-  type: RulesType
+  type: RulesType,
+  fresh = false
 ): Promise<ConductItem[] | RuleItem[] | FineItem[]> {
   return cached(`rules_${type}`, async () => {
     const sheets = getSheets();
@@ -137,11 +148,11 @@ export async function getRulesData(
     }
 
     return items as ConductItem[] | RuleItem[] | FineItem[];
-  });
+  }, { fresh });
 }
 
 /** Separate sheet: A=id, B=title, C=description (HTML), D=video_url */
-export async function getCases(): Promise<CaseItem[]> {
+export async function getCases(fresh = false): Promise<CaseItem[]> {
   return cached('cases_data', async () => {
     const sheets = getSheets();
     const response = await sheets.spreadsheets.values.get({
@@ -160,7 +171,7 @@ export async function getCases(): Promise<CaseItem[]> {
         description: cell(row, 2),
         video_url: cell(row, 3),
       }));
-  });
+  }, { fresh });
 }
 
 function buildRowData(type: RulesType, data: Record<string, string>): string[] {

@@ -13,6 +13,18 @@ type RulesUnion = ConductItem[] | RuleItem[] | CaseItem[];
 
 const narrow = <T extends RulesUnion>(p: Promise<RulesUnion>) => p as Promise<T>;
 
+/* `?fresh=1` asks the server to skip every cache between this tab and the
+   sheet — the client cache in api.ts, the instance's memory, the shared Data
+   Cache, the edge, and finally Google's own copy. Only the refresh button and
+   a post-write reload send it, because every other reader is happy with the
+   versions the caches hold.
+
+   Built empty rather than with `fresh: undefined`, so Eden does not put the
+   word "undefined" in the query string. */
+function freshQuery(fresh?: boolean): { fresh?: string } {
+  return fresh ? { fresh: '1' } : {};
+}
+
 /** Filters the log endpoints accept; every field optional. */
 export interface LogQueryInput {
   /** Comma-separated levels, e.g. 'ERROR,WARN'. */
@@ -23,27 +35,37 @@ export interface LogQueryInput {
 }
 
 export const queries = {
-  officers: () => unwrap(client.api.officers.get()),
+  officers: (fresh?: boolean) => unwrap(client.api.officers.get({ query: freshQuery(fresh) })),
 
-  weeks: () => unwrap(client.api.weeks.get()),
+  weeks: (fresh?: boolean) => unwrap(client.api.weeks.get({ query: freshQuery(fresh) })),
 
-  weekData: (name: string) => unwrap(client.api['week-data'].get({ query: { name } })),
+  weekData: (name: string, fresh?: boolean) =>
+    unwrap(client.api['week-data'].get({ query: { name, ...freshQuery(fresh) } })),
 
   /** Every week's state, the totals, and each week's row — for one officer, in
       one request. The profile page used to ask for `/week-data` per week. */
-  officerSummary: (name: string) =>
-    unwrap(client.api['officer-summary'].get({ query: { name } })),
+  officerSummary: (name: string, fresh?: boolean) =>
+    unwrap(client.api['officer-summary'].get({ query: { name, ...freshQuery(fresh) } })),
 
-  weekTop10: () => unwrap(client.api['week-top10'].get()),
+  weekTop10: (fresh?: boolean) =>
+    unwrap(client.api['week-top10'].get({ query: freshQuery(fresh) })),
 
   scheduleConfig: () => unwrap(client.api['schedule-config'].get()),
 
-  cases: () => narrow<CaseItem[]>(unwrap(client.api['rules-data']({ type: 'cases' }).get())),
+  cases: (fresh?: boolean) =>
+    narrow<CaseItem[]>(
+      unwrap(client.api['rules-data']({ type: 'cases' }).get({ query: freshQuery(fresh) }))
+    ),
 
-  conduct: () =>
-    narrow<ConductItem[]>(unwrap(client.api['rules-data']({ type: 'conduct' }).get())),
+  conduct: (fresh?: boolean) =>
+    narrow<ConductItem[]>(
+      unwrap(client.api['rules-data']({ type: 'conduct' }).get({ query: freshQuery(fresh) }))
+    ),
 
-  fines: () => narrow<FineItem[]>(unwrap(client.api['rules-data']({ type: 'fines' }).get())),
+  fines: (fresh?: boolean) =>
+    narrow<FineItem[]>(
+      unwrap(client.api['rules-data']({ type: 'fines' }).get({ query: freshQuery(fresh) }))
+    ),
 };
 
 export const mutations = {

@@ -9,6 +9,7 @@ import { useDiscordAuth } from '@/lib/client/useDiscordAuth';
 import { SiteFooter } from '@/components/SiteHeader';
 import { AdminGateModal, ConfirmModal, CopyButton } from '@/components/ui/Modal';
 import { DiscordStatus } from '@/components/ui/DiscordStatus';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useToast } from '@/components/ui/Toast';
 import { Loading } from '@/components/ui/States';
 import { WeekSelector } from './WeekSelector';
@@ -93,9 +94,12 @@ export function ProfileClient() {
   /* One request for the whole page: every week's state, the totals across them
      and the row for each week. `silent` is for the background poll, where the
      page must not drop back to a spinner and must keep what it has if the
-     request fails. */
+     request fails. `fresh` is the refresh button — it asks the server to skip
+     every cache between here and the sheet, because a person who just edited a
+     cell in Google Sheets is not going to wait a minute for this page to catch
+     up. */
   const loadSummary = useCallback(
-    async (silent = false) => {
+    async (silent = false, fresh = false) => {
       if (!officerName) {
         setNotFound(true);
         setLoading(false);
@@ -103,19 +107,26 @@ export function ProfileClient() {
       }
 
       try {
-        const next = await queries.officerSummary(officerName);
+        const next = await queries.officerSummary(officerName, fresh);
         applySummary(next);
         if (next.officer) setActiveWeek((prev) => prev ?? next.weeks[0]?.week ?? null);
-      } catch {
+      } catch (err) {
         // The first load has nothing to fall back to; a refresh does.
         if (!silent) {
           setNotFound(true);
           setLoading(false);
+        } else if (fresh) {
+          /* A poll that fails stays quiet — the old data is still worth
+             showing. A button press is different: someone asked, so silence
+             would read as "nothing changed upstream". */
+          toast((err as Error).message || 'อัปเดตข้อมูลไม่สำเร็จ', 'error', 6000);
         }
       }
     },
-    [officerName, applySummary]
+    [officerName, applySummary, toast]
   );
+
+  const refreshNow = useCallback(() => loadSummary(true, true), [loadSummary]);
 
   useEffect(() => {
     void loadSummary();
@@ -325,6 +336,10 @@ export function ProfileClient() {
           <span className="rounded-[6px] border border-accent/15 bg-accent/10 px-2.5 py-1 text-[0.55rem] font-bold tracking-[0.5px] text-accent">
             ⚖ POLICE
           </span>
+          {/* Before the admin badge: reading the sheet fresh is not an admin
+              action, and this page's admin affordance is only the payment
+              button. */}
+          <RefreshButton onRefresh={refreshNow} title="ดึงข้อมูลล่าสุดจากชีต (ข้ามแคช)" />
           {/* Lit when this account may confirm payments. There is nothing to
               switch on here — the payment button is the only admin control and
               it asks the gate itself — so a click opens the status panel. */}

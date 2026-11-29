@@ -6,11 +6,15 @@ import {
   getWeekNames,
 } from '@/server/services/sheets';
 import { getOfficerSummary } from '@/server/services/officerSummary';
-import { publicReadHeaders, wantsFresh } from '@/server/httpCache';
+import { freshRequested, publicReadHeaders } from '@/server/httpCache';
 
-/* `fresh` is here so a page that has just written can ask for a bypass; it is
-   declared on every query object below because Elysia drops params a schema
-   does not name. */
+/* `fresh` is here so a page that has just written — or a reader who just
+   pressed the refresh button — can ask for a bypass; it is declared on every
+   query object below because Elysia drops params a schema does not name.
+
+   It is read once per request and then handed to the service as well as to the
+   headers: the headers only govern the edge, and the sheet is three caches
+   deeper than that. See httpCache.ts and services/cache.ts. */
 const freshQuery = t.Optional(t.String());
 
 /* Roster + weekly case data.
@@ -21,27 +25,30 @@ const freshQuery = t.Optional(t.String());
 export const rosterRoutes = new Elysia({ name: 'roster' })
   .get(
     '/officers',
-    ({ query, set }) => {
-      Object.assign(set.headers, publicReadHeaders(wantsFresh(query.fresh)));
-      return getOfficers();
+    ({ query, set, request }) => {
+      const fresh = freshRequested(query.fresh, request);
+      Object.assign(set.headers, publicReadHeaders(fresh));
+      return getOfficers(fresh);
     },
     { query: t.Object({ fresh: freshQuery }) }
   )
 
   .get(
     '/weeks',
-    ({ query, set }) => {
-      Object.assign(set.headers, publicReadHeaders(wantsFresh(query.fresh)));
-      return getWeekNames();
+    ({ query, set, request }) => {
+      const fresh = freshRequested(query.fresh, request);
+      Object.assign(set.headers, publicReadHeaders(fresh));
+      return getWeekNames(fresh);
     },
     { query: t.Object({ fresh: freshQuery }) }
   )
 
   .get(
     '/week-data',
-    ({ query, set }) => {
-      Object.assign(set.headers, publicReadHeaders(wantsFresh(query.fresh)));
-      return getWeekData(query.name);
+    ({ query, set, request }) => {
+      const fresh = freshRequested(query.fresh, request);
+      Object.assign(set.headers, publicReadHeaders(fresh));
+      return getWeekData(query.name, fresh);
     },
     {
       query: t.Object({ name: t.String({ minLength: 1 }), fresh: freshQuery }),
@@ -50,9 +57,10 @@ export const rosterRoutes = new Elysia({ name: 'roster' })
 
   .get(
     '/week-top10',
-    ({ query, set }) => {
-      Object.assign(set.headers, publicReadHeaders(wantsFresh(query.fresh)));
-      return getLatestWeekTop10();
+    ({ query, set, request }) => {
+      const fresh = freshRequested(query.fresh, request);
+      Object.assign(set.headers, publicReadHeaders(fresh));
+      return getLatestWeekTop10(fresh);
     },
     { query: t.Object({ fresh: freshQuery }) }
   )
@@ -62,10 +70,10 @@ export const rosterRoutes = new Elysia({ name: 'roster' })
      of one per week — see services/officerSummary.ts. */
   .get(
     '/officer-summary',
-    ({ query, set }) => {
-      Object.assign(set.headers, publicReadHeaders(wantsFresh(query.fresh)));
-      return getOfficerSummary(query.name);
+    ({ query, set, request }) => {
+      const fresh = freshRequested(query.fresh, request);
+      Object.assign(set.headers, publicReadHeaders(fresh));
+      return getOfficerSummary(query.name, fresh);
     },
     { query: t.Object({ name: t.String({ minLength: 1 }), fresh: freshQuery }) }
   );
-

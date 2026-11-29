@@ -159,6 +159,19 @@ Leaving the editor while an application is open means "discard my changes", not 
 
 The GViz export is CDN-cached, so re-reading a week immediately after marking it paid can still report it unpaid. `components/profile/ProfileClient.tsx` keeps a `paidThisSession` ref that overrides re-fetched data. Payments also carry idempotency keys, and a request lost to the 10s timeout is resolved by querying `/api/mark-paid/status` rather than being reported as a failure — that machinery exists to avoid double-paying someone, so do not simplify it away.
 
+### A hand edit in the sheet is invisible to every cache, so `?fresh=1` has to travel
+
+Five layers can answer before Google does: the browser's `useApi` cache (60s, `lib/client/api.ts`), the instance's memory (`CACHE_TTL`, 15s), the shared Data Cache (`SHARED_TTL`, 60s, tag `sheet:<key>`), the CDN (`s-maxage=30`, `stale-while-revalidate=300`, `server/httpCache.ts`) and Google's own edge on the GViz export. A write through this API drops the tagged ones, because `invalidate()` is called beside it — but someone typing into Google Sheets calls nothing, so the only honest answer is to let a reader ask again.
+
+The ♛ Admin row carries a `RefreshButton` (`components/ui/RefreshButton.tsx`) on the home and profile pages. It sends `fresh=1`, and the flag is read **once** per request and passed down all the way:
+
+`freshRequested()` in `httpCache.ts` (rate-limited, because a forced read is the one request that spends Google quota on purpose) → `publicReadHeaders(fresh)` for the edge → the route hands the boolean to the service → `cached(key, compute, { fresh })` drops both cached copies → `fetchGvizCSV` appends `&_t=` so Google cannot answer from its copy either.
+
+Two things that look like details and are not:
+
+- **The flag must reach `cached()`, not just the headers.** `no-store` on a response whose function answered from a 60-second-old Data Cache entry is a lie, and that is exactly the shape the old implementation had: `fresh` existed in `httpCache.ts` and the client never sent it.
+- **`readerFor` replaces the compute closure on every read** rather than keeping the first one. `unstable_cache` keys on the reader's source but not on `compute`, so a captured closure would pin whatever `fresh` flag the first caller happened to pass — a refresh would keep requesting a URL Google had already cached.
+
 ### Self-hosting outside Vercel (DirectAdmin is the primary target)
 
 `next.config.mjs` sets `output: 'standalone'`, so a build emits `.next/standalone` — the server plus only the dependencies it traced, runnable with `node server.js` and no install or build on the target host. That matters for panel hosting (DirectAdmin's Node.js Selector, cPanel), where `next build` routinely exceeds the available memory — always build locally and upload the assembled bundle, never build on the panel host itself.

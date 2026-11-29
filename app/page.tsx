@@ -12,6 +12,7 @@ import { ScheduleView } from '@/components/views/ScheduleView';
 import { ErrorState, Loading } from '@/components/ui/States';
 import { AdminGateModal } from '@/components/ui/Modal';
 import { DiscordStatus } from '@/components/ui/DiscordStatus';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useApi } from '@/lib/client/api';
 import { queries } from '@/lib/client/queries';
 import { filterByQuery } from '@/lib/format';
@@ -46,6 +47,23 @@ export default function HomePage() {
 
   const allOfficers = useMemo(() => officers.data ?? [], [officers.data]);
 
+  /* What the refresh button runs: every read this page shows, asked for fresh.
+     A tab nobody has opened has nothing to refresh, and `enabled` is false for
+     it, so reloading it would never come back — hence the check on `visited`.
+
+     The three reloads are pulled out of the hook results first because the
+     results themselves are new objects on every render: depending on the
+     hooks would rebuild this callback each time and never let it settle. */
+  const { reload: reloadOfficers } = officers;
+  const { reload: reloadWeeks } = weeks;
+  const { reload: reloadSchedule } = schedule;
+
+  const refreshAll = useCallback(async () => {
+    const jobs = [reloadOfficers(), reloadWeeks()];
+    if (visited.has('schedule')) jobs.push(reloadSchedule());
+    await Promise.all(jobs);
+  }, [reloadOfficers, reloadWeeks, reloadSchedule, visited]);
+
   const filteredOfficers = useMemo(
     () => filterByQuery(allOfficers, query, ['name', 'code', 'rank']),
     [allOfficers, query]
@@ -60,6 +78,10 @@ export default function HomePage() {
         badgeTitle="ศูนย์รวมระบบตำรวจ — เฉพาะผู้ดูแล"
         extraBadge={
           <>
+            {/* Before the admin badge: reading the sheet is not an admin
+                action, and the badge to its right is about who may edit. */}
+            <RefreshButton onRefresh={refreshAll} />
+
             {/* Straight to editing for someone already on the list — the gate
                 panel is only for whoever still has to get on it. */}
             <button

@@ -39,6 +39,12 @@ const tagFor = (key: string) => `sheet:${key}`;
 const purgeTag = revalidateTag as (tag: string, profile?: string) => void;
 
 interface Reader {
+  /* The caller's closure, replaced on every read. It is swapped rather than
+     captured because the listener below is kept for the life of the instance:
+     a closure frozen at the first call would keep whatever `fresh` flag that
+     first caller happened to carry, so a refresh would still ask Google for a
+     URL it had already cached. */
+  compute: () => Promise<unknown>;
   run: () => Promise<unknown>;
   /* Set when the callback itself threw, as opposed to the cache around it. */
   failedInsideCompute: boolean;
@@ -55,13 +61,17 @@ let sharedUnavailable = false;
 
 function readerFor<T>(key: string, compute: () => Promise<T>): Reader {
   const existing = readers.get(key);
-  if (existing) return existing;
+  if (existing) {
+    existing.compute = compute;
+    return existing;
+  }
 
   const reader: Reader = {
+    compute,
     failedInsideCompute: false,
     run: async () => {
       try {
-        return await compute();
+        return await reader.compute();
       } catch (err) {
         reader.failedInsideCompute = true;
         throw err;
@@ -129,14 +139,25 @@ export function invalidate(key: string): void {
  * `shared: false` is for data whose staleness is a policy decision rather than
  * a cost one — the permission allowlists, where a shorter window is the point:
  * an id removed from the sheet has to stop working within seconds.
+ *
+ * `fresh: true` is the reader asking for the sheet itself: both cached copies
+ * of this key are dropped before the read, and the answer is written back so
+ * the next caller does not pay for it again. Nothing in this file can know a
+ * sheet was edited by hand — a write through this API calls `invalidate`, but
+ * a person typing in Google Sheets calls nothing — so this is the only way a
+ * page can promise it is showing what the sheet holds right now.
  */
 export async function cached<T>(
   key: string,
   compute: () => Promise<T>,
-  { shared = true }: { shared?: boolean } = {}
+  { shared = true, fresh = false }: { shared?: boolean; fresh?: boolean } = {}
 ): Promise<T> {
-  const hit = getCached<T>(key);
-  if (hit !== null) return hit;
+  if (fresh) {
+    invalidate(key);
+  } else {
+    const hit = getCached<T>(key);
+    if (hit !== null) return hit;
+  }
 
   const value = shared && !sharedUnavailable ? await readShared(key, compute) : await compute();
 
